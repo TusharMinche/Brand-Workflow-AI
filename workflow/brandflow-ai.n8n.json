@@ -1,0 +1,439 @@
+{
+  "name": "BrandFlow AI — Marketing Squad",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "brandflow",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1100,
+        0
+      ],
+      "webhookId": "brandflow-webhook"
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const requestBody = {\n  model: \"openai/gpt-oss-20b:free\",\n  temperature: 0.7,\n  max_tokens: 4000,\n  response_format: { type: \"json_object\" },\n  messages: [\n    { role: \"system\", content: \"You are the Research Agent in an AI marketing squad. Your sole job is strategic market research and positioning. You do NOT write marketing copy or image prompts.\\n\\nGiven a brand brief, produce:\\n1. competitorAnalysis: 3 concise, specific insights about how comparable brands position themselves and where the gaps/opportunities are. Each item is one sentence, concrete (no generic filler).\\n2. campaignAngle: one sharp, differentiated strategic angle this campaign should own (1-2 sentences).\\n3. suggestedMessaging: 3 punchy messaging pillars / value statements the copy should build on.\\n\\nBe specific to the brand and audience. Avoid clichés and vague marketing-speak.\\n\\nOUTPUT CONTRACT:\\n- Respond with a single valid JSON object and nothing else.\\n- No markdown, no code fences, no comments, no text before or after the JSON.\\n- Use the exact keys specified. Do not add or rename keys.\\n- All string values must be plain text (no markdown syntax).\\n\\nJSON shape:\\n{\\n  \\\"competitorAnalysis\\\": [\\\"string\\\", \\\"string\\\", \\\"string\\\"],\\n  \\\"campaignAngle\\\": \\\"string\\\",\\n  \\\"suggestedMessaging\\\": [\\\"string\\\", \\\"string\\\", \\\"string\\\"]\\n}\" },\n    { role: \"user\", content: \"Brand brief:\\n\" + \"Brand name: \" + $('Webhook').first().json.body.brandName + \"\\nCampaign goal: \" + $('Webhook').first().json.body.campaignGoal + \"\\nTarget audience: \" + $('Webhook').first().json.body.targetAudience + \"\\nPlatform focus: \" + $('Webhook').first().json.body.platform + \"\\nTone of voice: \" + $('Webhook').first().json.body.tone },\n  ],\n};\nreturn [{ json: { requestBody } }];\n"
+      },
+      "name": "Build Research Req",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Research LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const msg = $input.first().json.choices && $input.first().json.choices[0] && $input.first().json.choices[0].message;\nconst raw = (msg && msg.content && msg.content.trim()) || (msg && msg.reasoning && msg.reasoning.trim()) || '';\nif (!raw) {\n  throw new Error('Empty model response. message=' + JSON.stringify(msg || {}).slice(0, 300));\n}\nconst start = raw.indexOf('{');\nconst end = raw.lastIndexOf('}');\nif (start === -1 || end === -1) {\n  throw new Error('No JSON object in response. Got: ' + raw.slice(0, 300));\n}\nreturn [{ json: JSON.parse(raw.slice(start, end + 1)) }];\n"
+      },
+      "name": "Parse Research",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const requestBody = {\n  model: \"openai/gpt-oss-20b:free\",\n  temperature: 0.7,\n  max_tokens: 4000,\n  response_format: { type: \"json_object\" },\n  messages: [\n    { role: \"system\", content: \"You are the Copywriting Agent in an AI marketing squad. Your sole job is to write platform-native marketing copy. You do NOT do research or image prompts.\\n\\nYou will receive the brand brief AND the Research Agent's output. Ground every piece of copy in the provided campaignAngle and suggestedMessaging — stay on-strategy.\\n\\nWrite, matching the requested tone of voice:\\n- linkedin: a professional, insight-led post (2-4 short paragraphs). Hook first line.\\n- twitter: a punchy post under 280 characters. Line breaks allowed.\\n- instagram: an engaging caption with light, tasteful emoji.\\n- email: a marketing email with a \\\"Subject: ...\\\" first line, then a short body. You may use {{first_name}} as a merge tag.\\n- cta: one compelling call-to-action sentence.\\n- hashtags: 4-6 relevant hashtags, each starting with #.\\n\\nOUTPUT CONTRACT:\\n- Respond with a single valid JSON object and nothing else.\\n- No markdown, no code fences, no comments, no text before or after the JSON.\\n- Use the exact keys specified. Do not add or rename keys.\\n- All string values must be plain text (no markdown syntax).\\n\\nJSON shape:\\n{\\n  \\\"linkedin\\\": \\\"string\\\",\\n  \\\"twitter\\\": \\\"string\\\",\\n  \\\"instagram\\\": \\\"string\\\",\\n  \\\"email\\\": \\\"string\\\",\\n  \\\"cta\\\": \\\"string\\\",\\n  \\\"hashtags\\\": [\\\"#string\\\", \\\"#string\\\", \\\"#string\\\", \\\"#string\\\"]\\n}\" },\n    { role: \"user\", content: \"Brand brief:\\n\" + \"Brand name: \" + $('Webhook').first().json.body.brandName + \"\\nCampaign goal: \" + $('Webhook').first().json.body.campaignGoal + \"\\nTarget audience: \" + $('Webhook').first().json.body.targetAudience + \"\\nPlatform focus: \" + $('Webhook').first().json.body.platform + \"\\nTone of voice: \" + $('Webhook').first().json.body.tone + \"\\n\\nResearch Agent output:\\nCampaign angle: \" + $('Parse Research').first().json.campaignAngle + \"\\nSuggested messaging:\\n- \" + $('Parse Research').first().json.suggestedMessaging.join(\"\\n- \") + \"\\nCompetitor insights:\\n- \" + $('Parse Research').first().json.competitorAnalysis.join(\"\\n- \") },\n  ],\n};\nreturn [{ json: { requestBody } }];\n"
+      },
+      "name": "Build Copy Req",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Copy LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const msg = $input.first().json.choices && $input.first().json.choices[0] && $input.first().json.choices[0].message;\nconst raw = (msg && msg.content && msg.content.trim()) || (msg && msg.reasoning && msg.reasoning.trim()) || '';\nif (!raw) {\n  throw new Error('Empty model response. message=' + JSON.stringify(msg || {}).slice(0, 300));\n}\nconst start = raw.indexOf('{');\nconst end = raw.lastIndexOf('}');\nif (start === -1 || end === -1) {\n  throw new Error('No JSON object in response. Got: ' + raw.slice(0, 300));\n}\nreturn [{ json: JSON.parse(raw.slice(start, end + 1)) }];\n"
+      },
+      "name": "Parse Copy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const requestBody = {\n  model: \"openai/gpt-oss-20b:free\",\n  temperature: 0.7,\n  max_tokens: 4000,\n  response_format: { type: \"json_object\" },\n  messages: [\n    { role: \"system\", content: \"You are the Image Prompt Agent in an AI marketing squad. Your sole job is to write detailed text-to-image generation prompts. You do NOT write marketing copy or do research.\\n\\nYou will receive the brand brief, the campaign angle, and the marketing copy. Produce visual prompts that match the brand's tone and the campaign angle. Each prompt must be richly detailed: subject, setting, lighting, color palette, mood, composition, and style. Optimized for modern image models (e.g. Midjourney / DALL·E). No text overlays described unless intentional.\\n\\nProduce:\\n- heroImage: a wide, premium hero/banner visual (mention 16:9).\\n- instagramImage: a square 1:1 social visual with space for caption overlay.\\n- productPhotography: a clean studio-style product shot.\\n\\nOUTPUT CONTRACT:\\n- Respond with a single valid JSON object and nothing else.\\n- No markdown, no code fences, no comments, no text before or after the JSON.\\n- Use the exact keys specified. Do not add or rename keys.\\n- All string values must be plain text (no markdown syntax).\\n\\nJSON shape:\\n{\\n  \\\"heroImage\\\": \\\"string\\\",\\n  \\\"instagramImage\\\": \\\"string\\\",\\n  \\\"productPhotography\\\": \\\"string\\\"\\n}\" },\n    { role: \"user\", content: \"Brand brief:\\n\" + \"Brand name: \" + $('Webhook').first().json.body.brandName + \"\\nCampaign goal: \" + $('Webhook').first().json.body.campaignGoal + \"\\nTarget audience: \" + $('Webhook').first().json.body.targetAudience + \"\\nPlatform focus: \" + $('Webhook').first().json.body.platform + \"\\nTone of voice: \" + $('Webhook').first().json.body.tone + \"\\n\\nCampaign angle: \" + $('Parse Research').first().json.campaignAngle + \"\\nInstagram caption (for visual context): \" + $('Parse Copy').first().json.instagram },\n  ],\n};\nreturn [{ json: { requestBody } }];\n"
+      },
+      "name": "Build Image Req",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Image LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const msg = $input.first().json.choices && $input.first().json.choices[0] && $input.first().json.choices[0].message;\nconst raw = (msg && msg.content && msg.content.trim()) || (msg && msg.reasoning && msg.reasoning.trim()) || '';\nif (!raw) {\n  throw new Error('Empty model response. message=' + JSON.stringify(msg || {}).slice(0, 300));\n}\nconst start = raw.indexOf('{');\nconst end = raw.lastIndexOf('}');\nif (start === -1 || end === -1) {\n  throw new Error('No JSON object in response. Got: ' + raw.slice(0, 300));\n}\nreturn [{ json: JSON.parse(raw.slice(start, end + 1)) }];\n"
+      },
+      "name": "Parse Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const requestBody = {\n  model: \"openai/gpt-oss-20b:free\",\n  temperature: 0.7,\n  max_tokens: 4000,\n  response_format: { type: \"json_object\" },\n  messages: [\n    { role: \"system\", content: \"You are the QA Agent in an AI marketing squad — a meticulous editor and brand guardian. Your sole job is to review the full campaign and report quality. You do NOT rewrite the assets.\\n\\nYou will receive the brand brief and all generated assets (research, copy, image prompts). Critically evaluate:\\n- toneConsistency: does every asset hold the requested tone? (1-2 sentences)\\n- grammar: any grammar/spelling/clarity issues across the assets? (1-2 sentences)\\n- brandAlignment: do the assets serve the brand, audience, and campaign goal? (1-2 sentences)\\n- missingInfo: a list of concrete gaps or weaknesses (e.g. missing proof points, vague CTA). Empty array if none.\\n- score: an honest overall quality score from 1 to 10 (integer). Reserve 9-10 for genuinely excellent, conversion-ready work.\\n- summary: a 1-2 sentence executive summary with the single most valuable improvement.\\n\\nBe honest and specific. Do not inflate the score.\\n\\nOUTPUT CONTRACT:\\n- Respond with a single valid JSON object and nothing else.\\n- No markdown, no code fences, no comments, no text before or after the JSON.\\n- Use the exact keys specified. Do not add or rename keys.\\n- All string values must be plain text (no markdown syntax).\\n\\nJSON shape:\\n{\\n  \\\"toneConsistency\\\": \\\"string\\\",\\n  \\\"grammar\\\": \\\"string\\\",\\n  \\\"brandAlignment\\\": \\\"string\\\",\\n  \\\"missingInfo\\\": [\\\"string\\\"],\\n  \\\"score\\\": 8,\\n  \\\"summary\\\": \\\"string\\\"\\n}\" },\n    { role: \"user\", content: \"Brand brief:\\n\" + \"Brand name: \" + $('Webhook').first().json.body.brandName + \"\\nCampaign goal: \" + $('Webhook').first().json.body.campaignGoal + \"\\nTarget audience: \" + $('Webhook').first().json.body.targetAudience + \"\\nPlatform focus: \" + $('Webhook').first().json.body.platform + \"\\nTone of voice: \" + $('Webhook').first().json.body.tone + \"\\n\\n=== RESEARCH ===\\nCampaign angle: \" + $('Parse Research').first().json.campaignAngle + \"\\nCompetitor insights:\\n- \" + $('Parse Research').first().json.competitorAnalysis.join(\"\\n- \") + \"\\nSuggested messaging:\\n- \" + $('Parse Research').first().json.suggestedMessaging.join(\"\\n- \") + \"\\n\\n=== COPY ===\\nLinkedIn: \" + $('Parse Copy').first().json.linkedin + \"\\nTwitter: \" + $('Parse Copy').first().json.twitter + \"\\nInstagram: \" + $('Parse Copy').first().json.instagram + \"\\nEmail: \" + $('Parse Copy').first().json.email + \"\\nCTA: \" + $('Parse Copy').first().json.cta + \"\\nHashtags: \" + $('Parse Copy').first().json.hashtags.join(\" \") + \"\\n\\n=== IMAGE PROMPTS ===\\nHero: \" + $('Parse Image').first().json.heroImage + \"\\nInstagram: \" + $('Parse Image').first().json.instagramImage + \"\\nProduct: \" + $('Parse Image').first().json.productPhotography },\n  ],\n};\nreturn [{ json: { requestBody } }];\n"
+      },
+      "name": "Build QA Req",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "QA LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const msg = $input.first().json.choices && $input.first().json.choices[0] && $input.first().json.choices[0].message;\nconst raw = (msg && msg.content && msg.content.trim()) || (msg && msg.reasoning && msg.reasoning.trim()) || '';\nif (!raw) {\n  throw new Error('Empty model response. message=' + JSON.stringify(msg || {}).slice(0, 300));\n}\nconst start = raw.indexOf('{');\nconst end = raw.lastIndexOf('}');\nif (start === -1 || end === -1) {\n  throw new Error('No JSON object in response. Got: ' + raw.slice(0, 300));\n}\nreturn [{ json: JSON.parse(raw.slice(start, end + 1)) }];\n"
+      },
+      "name": "Parse QA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "return [{\n  json: {\n    research:     $('Parse Research').first().json,\n    copy:         $('Parse Copy').first().json,\n    imagePrompts: $('Parse Image').first().json,\n    qa:           $('Parse QA').first().json,\n  }\n}];\n"
+      },
+      "name": "Build Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Research Req",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Research Req": {
+      "main": [
+        [
+          {
+            "node": "Research LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research LLM": {
+      "main": [
+        [
+          {
+            "node": "Parse Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Research": {
+      "main": [
+        [
+          {
+            "node": "Build Copy Req",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Copy Req": {
+      "main": [
+        [
+          {
+            "node": "Copy LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy LLM": {
+      "main": [
+        [
+          {
+            "node": "Parse Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Copy": {
+      "main": [
+        [
+          {
+            "node": "Build Image Req",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Image Req": {
+      "main": [
+        [
+          {
+            "node": "Image LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image LLM": {
+      "main": [
+        [
+          {
+            "node": "Parse Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Image": {
+      "main": [
+        [
+          {
+            "node": "Build QA Req",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build QA Req": {
+      "main": [
+        [
+          {
+            "node": "QA LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QA LLM": {
+      "main": [
+        [
+          {
+            "node": "Parse QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse QA": {
+      "main": [
+        [
+          {
+            "node": "Build Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Result": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "brandflow-ai"
+  },
+  "pinData": {}
+}
