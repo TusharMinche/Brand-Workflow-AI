@@ -79,7 +79,7 @@ export default function Home() {
                     </h2>
                     {mode && status === "done" && (
                       <span className="rounded-full bg-secondary/60 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {mode === "n8n" ? "n8n workflow" : "direct mode"}
+                        AI agents · direct mode
                       </span>
                     )}
                   </div>

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { campaignInputSchema } from "@/lib/agents/schemas";
 import { runDirect } from "@/lib/agents/orchestrator";
-import { isN8nConfigured, runViaN8n } from "@/lib/n8n";
 import type { CampaignResponse } from "@/lib/types";
 
 /**
@@ -43,11 +42,10 @@ export const maxDuration = 60;
 /**
  * POST /api/generate-campaign
  *
- * Dual-mode orchestration:
- *   1. If N8N_WEBHOOK_URL is set → try the n8n workflow (showcase mode).
- *   2. On any n8n failure, or if it's not configured → run the in-app
- *      orchestrator (direct mode). This keeps the live deployment working even
- *      when n8n is unavailable (e.g. Render free-tier asleep, or on Vercel).
+ * Always runs the in-app direct orchestrator (Research → Copy + Image in
+ * parallel → QA). n8n has been removed — direct mode is faster, fully
+ * self-contained, and avoids the 55 s webhook timeout that was eating into
+ * Vercel's 60 s budget before falling back anyway.
  */
 export async function POST(req: Request): Promise<NextResponse<CampaignResponse>> {
   // 1. Validate the brief.
@@ -74,25 +72,12 @@ export async function POST(req: Request): Promise<NextResponse<CampaignResponse>
   }
   const input = parsed.data;
 
-  // 2. n8n mode (with graceful fallback).
-  if (isN8nConfigured()) {
-    try {
-      const result = await runViaN8n(input);
-      return NextResponse.json({ ok: true, mode: "n8n", result });
-    } catch (err) {
-      console.warn(
-        "[generate-campaign] n8n failed, falling back to direct mode:",
-        err instanceof Error ? err.message : err,
-      );
-    }
-  }
-
-  // 3. Direct mode.
+  // 2. Direct mode — the only mode.
   try {
     const result = await runDirect(input);
     return NextResponse.json({ ok: true, mode: "direct", result });
   } catch (err) {
-    console.error("[generate-campaign] direct orchestration failed:", err);
+    console.error("[generate-campaign] orchestration failed:", err);
     const msg = err instanceof Error ? err.message : "Generation failed";
     const { rateLimited, retryAfter } = detectRateLimit(msg);
     return NextResponse.json(

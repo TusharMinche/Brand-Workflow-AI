@@ -5,9 +5,9 @@ import type {
 } from "../types";
 
 /**
- * The four specialized agent prompts — the single source of truth shared by the
- * in-app orchestrator AND the n8n workflow (copy these verbatim into the n8n AI
- * nodes). Each agent has exactly one responsibility and emits strict JSON.
+ * The four specialized agent prompts — the single source of truth for the
+ * in-app orchestrator. Each agent has exactly one responsibility and emits
+ * strict JSON.
  *
  * Every system prompt ends with the same OUTPUT CONTRACT so responses are
  * machine-parseable: JSON only, no markdown, no commentary.
@@ -118,13 +118,12 @@ JSON shape:
 export function imageUser(
   input: CampaignInput,
   research: ResearchOutput,
-  copy: CopyOutput,
 ): string {
   return [
     `Brand brief:\n${briefBlock(input)}`,
     "",
     `Campaign angle: ${research.campaignAngle}`,
-    `Instagram caption (for visual context): ${copy.instagram}`,
+    `Suggested messaging:\n- ${research.suggestedMessaging.join("\n- ")}`,
   ].join("\n");
 }
 

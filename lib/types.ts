@@ -1,9 +1,9 @@
 /**
  * Shared domain types for BrandFlow AI.
  *
- * These describe the contract between the form, the API route, the agent
- * orchestrator, and the n8n workflow. The Zod schemas in `lib/agents/schemas.ts`
- * are the runtime source of truth; these types mirror them for the UI layer.
+ * These describe the contract between the form, the API route, and the agent
+ * orchestrator. The Zod schemas in `lib/agents/schemas.ts` are the runtime
+ * source of truth; these types mirror them for the UI layer.
  */
 
 export const PLATFORMS = [
@@ -82,7 +82,7 @@ export interface CampaignResult {
 }
 
 /** Which orchestrator produced the result — surfaced in the UI for transparency. */
-export type OrchestrationMode = "n8n" | "direct";
+export type OrchestrationMode = "direct";
 
 export interface CampaignResponse {
   ok: boolean;

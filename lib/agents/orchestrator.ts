@@ -78,7 +78,8 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
           msg,
         );
       if (!retryable || i === attempts - 1) throw err;
-      await sleep(1500 * 2 ** i); // 1.5s, then 3s
+      // Keep backoff tight on Vercel (60s hard limit): 500ms then 1s.
+      await sleep(500 * 2 ** i);
     }
   }
   throw lastErr;
@@ -117,14 +118,22 @@ async function runAgent<T>(
 }
 
 /**
- * In-app sequential orchestration of the 4 agents. Each agent's output feeds
- * the next — this is the collaboration that distinguishes the squad from a
- * single LLM call. Used as the fallback / Vercel path. The n8n workflow mirrors
- * this exact chain using the same prompts.
+ * In-app orchestration of the 4-agent chain, optimised for Vercel's 60 s limit.
+ *
+ * Execution topology (arrows = data dependency):
+ *
+ *   Research → ┬→ Copywriting Agent ─────────────────────┐
+ *              │                                          ↓
+ *              └→ Image Prompt Agent ──────────────────→ QA Agent
+ *
+ * Copy and Image run concurrently via Promise.all after Research completes.
+ * This eliminates one full serial LLM round-trip (~15-20 s) from the critical
+ * path, keeping the total well under 60 s on free-tier models.
  */
 export async function runDirect(input: CampaignInput): Promise<CampaignResult> {
   const provider = getProvider();
 
+  // ── Stage 1: Research (serial — everything depends on this) ──────────────
   const research = await runAgent(
     provider,
     "Research Agent",
@@ -133,22 +142,25 @@ export async function runDirect(input: CampaignInput): Promise<CampaignResult> {
     researchSchema,
   );
 
-  const copy = await runAgent(
-    provider,
-    "Copywriting Agent",
-    copySystem,
-    copyUser(input, research),
-    copySchema,
-  );
+  // ── Stage 2: Copy + Image in parallel (neither depends on the other) ─────
+  const [copy, imagePrompts] = await Promise.all([
+    runAgent(
+      provider,
+      "Copywriting Agent",
+      copySystem,
+      copyUser(input, research),
+      copySchema,
+    ),
+    runAgent(
+      provider,
+      "Image Prompt Agent",
+      imageSystem,
+      imageUser(input, research),
+      imagePromptSchema,
+    ),
+  ]);
 
-  const imagePrompts = await runAgent(
-    provider,
-    "Image Prompt Agent",
-    imageSystem,
-    imageUser(input, research, copy),
-    imagePromptSchema,
-  );
-
+  // ── Stage 3: QA (serial — reviews the complete campaign) ─────────────────
   const qa = await runAgent(
     provider,
     "QA Agent",
