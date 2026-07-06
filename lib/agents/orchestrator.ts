@@ -22,9 +22,30 @@ import {
 /**
  * Tolerantly extract a JSON object from a model response. Providers run in JSON
  * mode, but this strips stray code fences / prose as a safety net.
+ *
+ * Sanitization step: some LLMs embed raw control characters (U+0000–U+001F,
+ * excluding \t \n \r) inside JSON string values, which is valid prose but
+ * illegal JSON — the source of the "Bad control character in string literal"
+ * parse error seen on Vercel. We also normalise Windows line-endings (\r\n)
+ * to \n so the JSON extractor works correctly on any OS.
  */
+function sanitizeRaw(raw: string): string {
+  return (
+    raw
+      // Normalize Windows line-endings before further processing
+      .replace(/\r\n/g, "\n")
+      // Strip any lone \r that wasn't part of a \r\n pair
+      .replace(/\r/g, "")
+      // Remove ASCII control characters that are illegal inside JSON strings
+      // (U+0000–U+001F) EXCEPT for \t (0x09), \n (0x0A) which are fine at the
+      // top level and will be handled by JSON.parse.
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
+  );
+}
+
 function parseJSON(raw: string): unknown {
-  const trimmed = raw.trim();
+  const trimmed = sanitizeRaw(raw).trim();
   try {
     return JSON.parse(trimmed);
   } catch {
