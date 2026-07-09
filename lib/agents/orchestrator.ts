@@ -85,6 +85,35 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   throw lastErr;
 }
 
+/**
+ * Convert snake_case → camelCase for a single key.
+ * e.g. "campaign_angle" → "campaignAngle"
+ */
+function snakeToCamel(s: string): string {
+  return s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
+/**
+ * Recursively normalize all object keys from snake_case to camelCase.
+ *
+ * LLMs are inconsistent: sometimes they return `campaign_angle`, sometimes
+ * `campaignAngle`, sometimes both in the same response. This runs before Zod
+ * validation so the schema always sees the camelCase keys it expects.
+ * Array items and primitives are passed through unchanged.
+ */
+function normalizeKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalizeKeys);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        snakeToCamel(k),
+        normalizeKeys(v),
+      ]),
+    );
+  }
+  return value;
+}
+
 /** Run one agent: call the LLM (with retry), parse, validate against its schema. */
 async function runAgent<T>(
   provider: LLMProvider,
@@ -96,7 +125,7 @@ async function runAgent<T>(
   const raw = await withRetry(() => provider.generateJSON({ system, user }));
   let parsed: unknown;
   try {
-    parsed = parseJSON(raw);
+    parsed = normalizeKeys(parseJSON(raw));
   } catch (err) {
     // Include the raw response (truncated) so failures are actionable rather
     // than mysterious — most often this is mid-JSON truncation from hitting an
