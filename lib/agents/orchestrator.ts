@@ -127,16 +127,37 @@ async function runAgent<T>(
   try {
     parsed = normalizeKeys(parseJSON(raw));
   } catch (err) {
-    // Include the raw response (truncated) so failures are actionable rather
-    // than mysterious — most often this is mid-JSON truncation from hitting an
-    // output-token limit on a reasoning model.
     const snippet = raw.length > 200 ? raw.slice(0, 200) + "…" : raw;
     throw new Error(
       `${agent} returned malformed JSON (${err instanceof Error ? err.message : "parse error"}). Got: ${snippet}`,
     );
   }
-  const result = schema.safeParse(parsed);
+
+  // Some models wrap their output in a single-key envelope such as
+  // { "research": { ... } } or { "data": { ... } } or { "result": { ... } }.
+  // Try the unwrapped value first, fall back to the outer object.
+  function tryParse(candidate: unknown) {
+    const r = schema.safeParse(candidate);
+    if (r.success) return r;
+    // If the candidate is an object with exactly one value that is itself an
+    // object, try that inner object (one level of envelope unwrapping).
+    if (candidate !== null && typeof candidate === "object" && !Array.isArray(candidate)) {
+      const values = Object.values(candidate as Record<string, unknown>);
+      if (values.length === 1 && typeof values[0] === "object" && values[0] !== null) {
+        return schema.safeParse(normalizeKeys(values[0]));
+      }
+    }
+    return r;
+  }
+
+  const result = tryParse(parsed);
   if (!result.success) {
+    // Log the full parsed object to Railway/server console so we can debug
+    // which keys the LLM actually returned without having to redeploy.
+    console.error(
+      `[${agent}] validation failed. Parsed object:`,
+      JSON.stringify(parsed, null, 2),
+    );
     throw new Error(
       `${agent} output failed validation: ${result.error.issues
         .map((i) => i.path.join(".") + " " + i.message)
